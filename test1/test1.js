@@ -1,4 +1,3 @@
-import { hasGender, hasPronounciation, LanguageGenderMap } from '../utils/index.js';
 import * as utils from '../utils/index.js';
 let currentVocabIndex = -1;
 let vocabList = [];
@@ -29,21 +28,28 @@ let currentSpellingReview = null;
 let quizChartInstance = null; // Add this at the top of your file (or outside the function)
 let currentQuizBucket = null;
 let redoUsesLastWrongQuizType = false;
-document.addEventListener('DOMContentLoaded', function () {
+let selectedTestBook = 'All collections';
+const requestedLanguage = normalizeLanguage(new URLSearchParams(window.location.search).get('language'));
+
+function normalizeLanguage(language) {
+  return utils.convertToAbbr(language || '').toLowerCase().split(/[-_]/)[0];
+}
+
+function getVocabLanguage(vocab) {
+  return normalizeLanguage(vocab.language || vocab.book);
+}
+
+document.addEventListener('DOMContentLoaded', async function () {
   document.getElementById('wrongCountDiv').style.display = 'none';
   document.getElementById('vocabFlashcard').style.display = 'none';
   document.getElementById('quizContainer').style.display = 'none';
   document.getElementById('trueFalseContainer').style.display = 'none';
-  populateBookSelector();
-  document.getElementById('bookSelector').addEventListener('change', updateBookSpecificFocusOptions);
 
   chrome.storage.local.get(['selectedBG'], function (result) {
     if (result.selectedBG) {
       utils.changeBG(result.selectedBG);
     }
   });
-  const allCheckbox = document.querySelector('input[name="coverage"][value="all"]');
-  const otherCheckboxes = Array.from(document.querySelectorAll('input[name="coverage"]:not([value="all"])'));
   chrome.storage.sync.get("medievalPronunciation", (data) => {
     if (data.medievalPronunciation === undefined) {
       data.medievalPronunciation = false; // Default to medieval
@@ -51,36 +57,6 @@ document.addEventListener('DOMContentLoaded', function () {
     latinMedieval = data.medievalPronunciation;
   });
   document.getElementById('end').style.display = 'none';
-  // When any other checkbox is checked, uncheck "All"
-  otherCheckboxes.forEach(cb => {
-    cb.addEventListener('change', () => {
-      if (cb.checked) {
-        allCheckbox.checked = false;
-      }
-
-      // If none of the other checkboxes are checked, check "All"
-      const anyChecked = otherCheckboxes.some(cb => cb.checked);
-      if (!anyChecked) {
-        allCheckbox.checked = true;
-      }
-    });
-  });
-
-  // Optional: When "All" is checked, uncheck others
-  allCheckbox.addEventListener('change', () => {
-    if (allCheckbox.checked) {
-      otherCheckboxes.forEach(cb => cb.checked = false);
-    }
-  });
-  document.getElementById('testCollectionBtn').addEventListener('click', () => {
-    // Get the selected collection from the dropdown
-    const selectedCollection = document.getElementById('bookSelector').value;
-    redoUsesLastWrongQuizType = false;
-    document.getElementById('end').style.display = '';
-    // Call the function to display vocab
-    displayTests(selectedCollection);
-
-  });
 
   document.getElementById('end').addEventListener('click', function () {
 
@@ -141,10 +117,12 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     });
   }
-}
-);
-let currentFocus;
 
+  selectedTestBook = await selectTestCollection();
+  redoUsesLastWrongQuizType = false;
+  document.getElementById('end').style.display = '';
+  displayTests(selectedTestBook);
+});
 function getCurrentVocabEntry() {
   if (currentTest?.vocab) {
     return filteredVocabList.find(item =>
@@ -191,49 +169,11 @@ function getQuizStylesForCurrentWord(allQuizStyles) {
   const currentVocab = getCurrentVocabEntry();
   if (!currentVocab) return allQuizStyles;
 
-  if (currentFocus && focusQuizMap[currentFocus]) {
-    return focusQuizMap[currentFocus];
-  }
-
   if (currentVocab.lastWrongQuizType && Math.random() < 0.6) {
     return focusQuizMap[currentVocab.lastWrongQuizType] || allQuizStyles;
   }
 
   return allQuizStyles;
-}
-
-function updateBookSpecificFocusOptions() {
-  const selectedBook = document.getElementById('bookSelector').value;
-  const inflectionLabel = document.getElementById('inflectionFocusOption');
-  const verbFormSpellingLabel = document.getElementById('verbFormSpellingFocusOption');
-  const germanPhraseLabel = document.getElementById('germanPhraseFocusOption');
-  const inflectionInput = inflectionLabel?.querySelector('input[name="focusOption"]');
-  const verbFormSpellingInput = verbFormSpellingLabel?.querySelector('input[name="focusOption"]');
-  const germanPhraseInput = germanPhraseLabel?.querySelector('input[name="focusOption"]');
-  const defaultOption = document.querySelector('input[name="focusOption"][value="none"]');
-
-  const showInflection = selectedBook === 'Latin';
-  const showVerbFormSpelling = selectedBook === 'German' || selectedBook === 'Latin';
-  const showGermanPhrase = selectedBook === 'German' || selectedBook === 'All collections';
-
-  if (inflectionLabel) {
-    inflectionLabel.style.display = showInflection ? 'inline-flex' : 'none';
-  }
-  if (verbFormSpellingLabel) {
-    verbFormSpellingLabel.style.display = showVerbFormSpelling ? 'inline-flex' : 'none';
-  }
-  if (germanPhraseLabel) {
-    germanPhraseLabel.style.display = showGermanPhrase ? 'inline-flex' : 'none';
-  }
-
-  const invalidSelection =
-    (inflectionInput?.checked && !showInflection) ||
-    (verbFormSpellingInput?.checked && !showVerbFormSpelling) ||
-    (germanPhraseInput?.checked && !showGermanPhrase);
-
-  if (invalidSelection && defaultOption) {
-    defaultOption.checked = true;
-  }
 }
 
 let focusQuizMap = {
@@ -262,117 +202,26 @@ function displayTests(bookSelected) {
         filteredVocabList = vocabList.filter(vocab => vocab.book === bookSelected);
       }
 
-      // Focus selector logic
-      const focus = document.querySelector('input[name="focusOption"]:checked').value;
-      currentFocus = focus;
-      ////////console.log(focus)
-      if (focus === "gender") {
-        filteredVocabList = filteredVocabList.filter(vocab => hasGender(vocab));
-        if (filteredVocabList.length < 4) {
-          alert("Not enough entries with gender to make the test.");
-          return;
-        }
-      } else if (focus === "pronunciation") {
-        filteredVocabList = filteredVocabList.filter(vocab => hasPronounciation(vocab));
-        if (filteredVocabList.length < 4) {
-          alert("Not enough entries with pronunciation to make the test.");
-          return;
-        }
-      } else if (focus === "inflection") {
-        filteredVocabList = filteredVocabList.filter(vocab => vocab.conjugations && vocab.conjugations.type && vocab.conjugations.type !== "");
-        if (filteredVocabList.length < 4) {
-          alert("Not enough entries with inflection to make the test.");
-          return;
-        }
-      } else if (focus === "verbFormSpelling") {
-        filteredVocabList = filteredVocabList.filter(vocab => utils.hasVerbFormSpelling(vocab));
-        if (filteredVocabList.length < 4) {
-          alert("Not enough verbs with spelling-test conjugation data to make the test.");
-          return;
-        }
-      } else if (focus === "germanPhraseSpelling") {
-        filteredVocabList = filteredVocabList.filter(vocab => utils.hasGermanPhraseSpelling(vocab));
-        if (filteredVocabList.length < 4) {
-          alert("Not enough German phrase connections to make the test.");
-          return;
-        }
-      } else if (focus === "listening") {
-        chrome.tabs.create({ url: 'ListeningTest/test2.html' });
-        window.close();
+      if (requestedLanguage) {
+        filteredVocabList = filteredVocabList.filter(vocab => getVocabLanguage(vocab) === requestedLanguage);
+      }
+
+      const coverageOptions = [
+        filteredVocabList,
+        filteredVocabList.filter(item => item.learnedTime > 0),
+        filteredVocabList.filter(item => item.focus === true),
+        filteredVocabList.filter(item => Boolean(item.lastWrongQuizType || item.lastError))
+      ].filter(words => words.length >= 4);
+      if (coverageOptions.length === 0) {
+        document.getElementById('vocabFlashcard').textContent = "Not enough vocabulary to start a test.";
+        document.getElementById('vocabFlashcard').style.display = 'block';
         return;
-      } else if (focus === "listeningMCQ") {
-        if (filteredVocabList.length < 4) {
-          alert("Not enough entries with inflection to make the test.");
-          return;
-        }
       }
-      const selectedFilters = Array.from(
-        document.querySelectorAll('input[name="coverage"]:checked')
-      ).map(cb => cb.value);
-      if (selectedFilters.includes("all")) {
-      } else {
-        filteredVocabList = filteredVocabList.filter(item => {
-          let match = false;
+      filteredVocabList = coverageOptions[Math.floor(Math.random() * coverageOptions.length)];
 
-          if (selectedFilters.includes("learned")) {
-            match = match || item.learnedTime > 0;
-          }
-
-          if (selectedFilters.includes("freq")) {
-            match = match || (
-              (item.quizResults &&
-                item.quizResults.filter(r => r === 'f').length > 1) ||
-              (focus !== "all" && item.lastError && item.lastError === focus)
-            );
-          }
-
-          if (selectedFilters.includes("focus")) {
-            match = match || item.focus === true;
-          }
-          return match;
-        });
-      }
-      const withN = [];
-      const withF = [];
-      const others = [];
-      filteredVocabList.forEach(vocab => {
-        let nCount = (vocab.quizResults || []).filter(x => x === 'n').length;
-        const fCount = (vocab.quizResults || []).filter(x => x === 'f').length;
-
-        if (vocab.quizResults == [] || vocab.quizResults.length < 4) { nCount += 4 - vocab.quizResults.length }
-
-        vocab._nCount = nCount;
-        vocab._fCount = fCount;
-        if (nCount > 2) {
-          withN.push(vocab);
-        } else if (fCount > 2) {
-          withF.push(vocab);
-        } else {
-          others.push(vocab);
-        }
-      });
-
-      // Sort by most 'n' and shuffle
-      withN.sort((a, b) => b._nCount - a._nCount);
-      // Sort by most 'f' and shuffle
-      withF.sort((a, b) => b._fCount - a._fCount);
-      shuffleArray(others)
-      // Swap 20% of withN with withF
-      const swapCount = Math.floor(withN.length * 0.2);
-      for (let i = 0; i < swapCount && i < withF.length; i++) {
-        // Pick random indices for swap
-        const nIdx = Math.floor(Math.random() * withN.length);
-        const fIdx = Math.floor(Math.random() * withF.length);
-        const temp = withN[nIdx];
-        withN[nIdx] = withF[fIdx];
-        withF[fIdx] = temp;
-      }
-
-      // Final order: withN, withF, others
-      filteredVocabList = [...withN, ...withF, ...others];
-      currentLanguage = utils.detectLanguage(filteredVocabList);
+      shuffleArray(filteredVocabList);
+      currentLanguage = filteredVocabList[0].language || utils.detectLanguage(filteredVocabList);
       //console.log(currentLanguage)
-      filteredVocabList.forEach(v => { delete v._nCount; delete v._fCount; });
       eligibleForQuiz4 = (new Set(filteredVocabList.map(item => item.pronounciation)).size) > 3;
       if (!eligibleForQuiz4) {
         focusQuizMap.pronunciation = [quizStyle2];
@@ -381,20 +230,11 @@ function displayTests(bookSelected) {
       if (!eligibleForQuiz5) {
         focusQuizMap.gender = [quizStyle1];
       }
-      currentLanguage = filteredVocabList[0].language;
       document.getElementById('wrongCountDiv').style.display = '';
-      document.getElementById('testCollectionBtn').style.display = 'none';
-      document.getElementById('initContainer').style.display = 'none';
-      document.getElementById('bookSelector').style.display = 'none';
       document.getElementById('quizContainer').style.display = '';
       totalNoCount = filteredVocabList.length;
       document.getElementById('wrongCountDiv').textContent = `"${currentQuizNo}" / ${totalNoCount}"`;
       document.getElementById('end').style.display = '';
-      if (filteredVocabList.length < 4) {
-        document.getElementById('vocabFlashcard').textContent = "No vocabulary to test.";
-        return;
-      }
-      shuffleArray(filteredVocabList);
       //console.log(filteredVocabList);
 
       showNextItem();
@@ -402,38 +242,27 @@ function displayTests(bookSelected) {
   });
 }
 
-function populateBookSelector() {
-  chrome.storage.local.get({ bookList: [] }, (result) => {
-    const bookList = result.bookList || "Default";
-    document.getElementById('bookSelector').innerHTML = ""
-    chrome.storage.local.get('lastBook', function (data) {
-      const lastBook = data.lastBook;
-      //////////console.log(lastBook)
-      if (lastBook && lastBook != null) {
-        if (lastBook != "" || lastBook === "addNew" || lastBook === "Default") {
-          let optionNewSelected = document.createElement('option');
-          optionNewSelected.textContent = lastBook;
-          optionNewSelected.value = lastBook;
-          optionNewSelected.selected = true;
-
-          document.getElementById('bookSelector').add(optionNewSelected)
-        }
+function selectTestCollection() {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(['bookList', 'vocabList', 'lastBook'], result => {
+      if (chrome.runtime.lastError) {
+        reject(chrome.runtime.lastError);
+        return;
       }
-      // Clear existing options except for the default option
-      // Add books as options
-      bookList.forEach(book => {
-        let option = document.createElement('option');
-        if (book === data.lastBook) {
-        } else {
-          option.textContent = book;
-          option.value = book;
-
-          document.getElementById('bookSelector').add(option);
-        }
-      });
-      updateBookSpecificFocusOptions();
+      const bookList = Array.isArray(result.bookList) ? result.bookList : [];
+      const storedVocabList = Array.isArray(result.vocabList) ? result.vocabList : [];
+      const matchingBook = requestedLanguage
+        ? bookList.find(book => storedVocabList.some(vocab =>
+          vocab.book === book && getVocabLanguage(vocab) === requestedLanguage
+        ))
+        : null;
+      const selectedBook = matchingBook || (requestedLanguage
+        ? 'All collections'
+        : (result.lastBook === 'All collections' || bookList.includes(result.lastBook) ? result.lastBook : null) ||
+          bookList[0] ||
+          'All collections');
+      resolve(selectedBook);
     });
-
   });
 }
 function showNextItem() {
@@ -859,12 +688,12 @@ function checkAnswer(button) {
     correctAnswer,
     speakWord: () => utils.speakWord(currentLanguage, wordToSpeak || currentQuizWord, latinMedieval),
     onCorrect: () => {
-      updateQuizResults('t');
+      recordAnswerResult('t');
       persistCurrentWordErrorState(true);
       showNextItem();
     },
     onIncorrect: () => {
-      updateQuizResults('f');
+      recordAnswerResult('f');
       persistCurrentWordErrorState(false);
       wrongVocabs.push(currentQuizWord);
     },
@@ -884,12 +713,12 @@ function checkTrueFalse(isTrue) {
     isTrue,
     isPairCorrect,
     onCorrect: () => {
-      updateQuizResults('t');
+      recordAnswerResult('t');
       persistCurrentWordErrorState(true);
       showNextItem();
     },
     onIncorrect: () => {
-      updateQuizResults('f');
+      recordAnswerResult('f');
       persistCurrentWordErrorState(false);
       wrongVocabs.push(currentQuizWord);
     },
@@ -909,12 +738,12 @@ function checkSpelling() {
     displayUserAnswer: inputValue,
     speakWord: () => utils.speakWord(currentLanguage, wordToSpeak || currentQuizWord, latinMedieval),
     onCorrect: () => {
-      updateQuizResults('t');
+      recordAnswerResult('t');
       persistCurrentWordErrorState(true);
       showNextItem();
     },
     onIncorrect: () => {
-      updateQuizResults('f');
+      recordAnswerResult('f');
       persistCurrentWordErrorState(false);
       wrongVocabs.push(currentQuizWord);
     },
@@ -938,28 +767,9 @@ function shuffleArray(array) {
     [array[i], array[j]] = [array[j], array[i]];
   }
 }
-function updateQuizResults(result) {
+function recordAnswerResult(result) {
   currentTest.correct = result;
-  //////////console.log(currentVocabIndex);
   totalCountYet += 1;
-  if (currentVocabIndex !== null && filteredVocabList[currentVocabIndex].quizResults) {
-    chrome.storage.local.get('vocabList', function (data) {
-      vocabList = data.vocabList;
-      const match = vocabList.find(item => item.word === filteredVocabList[currentVocabIndex].word);
-      let quizResults = filteredVocabList[currentVocabIndex].quizResults;
-      quizResults.unshift(result);
-      if (quizResults.length > 4) {
-        quizResults.pop(); // Remove the oldest result to keep only the last 4
-      }
-      //////////console.log(match.word)
-      if (match) {
-        match.quizResults = quizResults;
-      }
-      chrome.storage.local.set({ vocabList: vocabList }, function () {
-        //////////console.log(`Updated quiz results for "${match.word}": ${quizResults}`);
-      });
-    });
-  }
   if (result === 't') {
     currentQuizNo += 1;
     correctCount += 1;
@@ -1007,8 +817,7 @@ function endTest() {
   chrome.storage.local.get('recordHistories', function (result) {
     let histories = result.recordHistories || [];
     // Get the current book (from your UI or state)
-    const currentBook = document.getElementById('bookSelector').value;
-    buildChartPerQuiz(quizStats, histories, currentBook);
+    buildChartPerQuiz(quizStats, histories, selectedTestBook);
     drawCorrectnessTrend(histories, recordHistory);
     histories.push(recordHistory);
     chrome.storage.local.set({ recordHistories: histories }, function () {
@@ -1194,4 +1003,3 @@ function drawCorrectnessTrend(recordHistories, currentRecord) {
     }
   });
 }
-

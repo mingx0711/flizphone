@@ -93,121 +93,6 @@
       top: 0 !important;
     }
 
-    .setup-header {
-      text-align: center;
-    }
-
-    .setup-header h1 {
-      margin: 10px 0 8px;
-      font-size: clamp(2rem, 4vw, 3rem);
-      letter-spacing: -0.04em;
-    }
-
-    .setup-copy {
-      margin: 0;
-      color: var(--text-soft);
-      font-size: 1rem;
-      line-height: 1.7;
-    }
-
-    .section-label,
-    .area-label {
-      font-size: 0.78rem !important;
-      font-weight: 700;
-      color: #9a958d;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      display: block;
-      margin-bottom: 8px;
-    }
-
-    #bookSelector {
-      appearance: auto;
-      -webkit-appearance: menulist;
-      width: 100%;
-      height: 52px;
-      padding: 14px 16px;
-      padding-right: 42px;
-      border-radius: 14px;
-      border: 1px solid var(--border-soft);
-      font-size: 1rem;
-      line-height: 1.2;
-      background: #fff;
-      color: var(--text-dark);
-      min-width: 0;
-      max-width: none;
-      margin: 0 !important;
-      display: block;
-      overflow: visible;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    input[type="radio"],
-    input[type="checkbox"] {
-      accent-color: var(--accent-sage);
-      width: 1.1rem;
-      height: 1.1rem;
-      cursor: pointer;
-    }
-
-    #focusSelectorGroup,
-    .checkbox-group {
-      display: flex !important;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin: 0 !important;
-      font-size: 0.95rem !important;
-    }
-
-    #focusSelectorGroup label,
-    .checkbox-group label {
-      background: #fdfcfb;
-      padding: 10px 14px;
-      border-radius: 999px;
-      border: 1.5px solid var(--border-soft);
-      transition: all 0.2s ease;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      color: var(--text-dark);
-      font-weight: 600;
-      min-height: 44px;
-      width: auto;
-      white-space: nowrap;
-    }
-
-    #focusSelectorGroup label:hover,
-    .checkbox-group label:hover {
-      border-color: var(--accent-sage);
-      background: var(--option-hover);
-    }
-
-    #focusSelectorGroup label:has(input:checked),
-    .checkbox-group label:has(input:checked) {
-      border-color: var(--accent-sage);
-      background: #fff;
-      box-shadow: 0 4px 12px rgba(96, 112, 89, 0.1);
-    }
-
-    #focusSelectorGroup label input,
-    .checkbox-group label input {
-      flex: 0 0 auto;
-    }
-
-    #testCollectionBtn {
-      background: var(--accent-sage) !important;
-      color: #fff !important;
-      border-radius: 16px !important;
-      padding: 18px 20px !important;
-      font-size: 1rem !important;
-      font-weight: 700 !important;
-      letter-spacing: 0.02em;
-      margin-top: 8px !important;
-      align-self: stretch;
-    }
-
     #wrongCountDiv.ui.segment {
       margin: 0 auto 18px;
       max-width: 720px;
@@ -297,7 +182,6 @@
 
     .quiz-option:hover,
     .true-false-container .ui.button:hover,
-    #testCollectionBtn:hover,
     #redo:hover,
     #nextAfterIncorrectButton:hover,
     #end:hover {
@@ -462,11 +346,6 @@
         grid-template-columns: 1fr;
       }
 
-      #focusSelectorGroup label,
-      .checkbox-group label {
-        white-space: normal;
-      }
-
       #correctCountDiv,
       #end {
         position: static !important;
@@ -484,48 +363,6 @@
 
 <body>
   <div class="page-shell">
-    <div class="init-container" id="initContainer">
-      <div class="setup-header">
-        <h1>Test Flashcards</h1>
-      </div>
-
-      <div>
-        <label class="section-label" for="bookSelector">Your Collection</label>
-        <select class="ui search dropdown" id="bookSelector"></select>
-      </div>
-
-      <div>
-        <label class="section-label">Anything you want to focus on today?</label>
-        <div id="focusSelectorGroup">
-          <label><input type="radio" name="focusOption" value="none" checked> Everything </label>
-          <label><input type="radio" name="focusOption" value="gender"> Gender</label>
-          <label><input type="radio" name="focusOption" value="pronunciation"> Pronunciation</label>
-          <label><input type="radio" name="focusOption" value="definition"> Definition</label>
-          <label id="inflectionFocusOption"><input type="radio" name="focusOption" value="inflection"> Latin
-            Inflection</label>
-          <label id="verbFormSpellingFocusOption"><input type="radio" name="focusOption" value="verbFormSpelling"> Word
-            Form Spelling</label>
-          <label id="germanPhraseFocusOption"><input type="radio" name="focusOption" value="germanPhraseSpelling">
-            Phrase
-            Connections</label>
-          <label><input type="radio" name="focusOption" value="listening"> Transcribing</label>
-          <label><input type="radio" name="focusOption" value="listeningMCQ"> Listening MCQ</label>
-        </div>
-      </div>
-
-      <div>
-        <label class="section-label area-label">Select coverage</label>
-        <div class="checkbox-group">
-          <label><input type="checkbox" name="coverage" value="all" checked> All</label>
-          <label><input type="checkbox" name="coverage" value="learned"> Learned words</label>
-          <label><input type="checkbox" name="coverage" value="focus"> Focused words</label>
-          <label><input type="checkbox" name="coverage" value="freq"> Mistaken words</label>
-        </div>
-      </div>
-
-      <button class="ui button" id="testCollectionBtn">Test Collection</button>
-    </div>
-
     <div class="ui segment" id="wrongCountDiv"></div>
 
     <div id="donzo" class="ui message">

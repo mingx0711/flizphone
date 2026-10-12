@@ -93,6 +93,13 @@ function loadVoices() {
 function convertToAbbr(name) {
   return nameToAbbr[name.toLowerCase()] || name;
 }
+function normalizeLanguage(language) {
+  return utils.convertToAbbr(language || '').toLowerCase().split(/[-_]/)[0];
+}
+function getVocabLanguage(vocab) {
+  return normalizeLanguage(vocab.language || vocab.book);
+}
+const requestedLanguage = normalizeLanguage(new URLSearchParams(window.location.search).get('language'));
 function getSpeechLang(code) {
   const langMap = {
     "de": "de-DE",     // German
@@ -653,15 +660,14 @@ async function generateLearningQueue(bookSelected) {
         document.getElementById('vocabFlashcard').textContent = 'Select a collection before starting.';
         return;
       }
-      const selectedLanguage = utils.nameToAbbr[bookSelected.toLowerCase()];
+      const selectedLanguage = requestedLanguage || normalizeLanguage(bookSelected);
       const collectionVocabList = vocabList.filter(vocab => vocab.book === bookSelected);
       const mismatchedLanguageWords = selectedLanguage
-        ? collectionVocabList.filter(vocab => vocab.language &&
-          utils.convertToAbbr(vocab.language).toLowerCase().split(/[-_]/)[0] !== selectedLanguage)
+        ? collectionVocabList.filter(vocab => getVocabLanguage(vocab) !== selectedLanguage)
         : [];
       filteredVocabList = collectionVocabList.filter(vocab => {
-        if (!selectedLanguage || !vocab.language) return true;
-        return utils.convertToAbbr(vocab.language).toLowerCase().split(/[-_]/)[0] === selectedLanguage;
+        if (!selectedLanguage) return true;
+        return getVocabLanguage(vocab) === selectedLanguage;
       });
       traceLearn('generateLearningQueue filtered words', {
         selectedCollection: bookSelected,
@@ -954,8 +960,10 @@ async function populateBookSelector() {
   return new Promise(resolve => {
 
     var first = true;
-    chrome.storage.local.get({ bookList: [] }, (result) => {
+    chrome.storage.local.get({ bookList: [], vocabList: [] }, (result) => {
       const bookList = result.bookList ? result.bookList : "Default";
+      const vocabList = result.vocabList || [];
+      let selectedBook = '';
       // Clear existing options except for the default option
       // Add books as options
       bookList.forEach(book => {
@@ -967,6 +975,15 @@ async function populateBookSelector() {
 
         document.getElementById('bookSelector').add(option);
       });
+      if (requestedLanguage) {
+        selectedBook = bookList.find(book => vocabList.some(vocab =>
+          vocab.book === book && getVocabLanguage(vocab) === requestedLanguage
+        ));
+        if (selectedBook) {
+          firstbook = selectedBook;
+          document.getElementById('bookSelector').value = selectedBook;
+        }
+      }
       resolve(firstbook);
       return firstbook;
     });
