@@ -307,9 +307,13 @@ document.addEventListener('DOMContentLoaded', async function () {
   }
 
   document.getElementById('commitVocabButton').addEventListener('click', async function () {
-    const token = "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";
+    const token = githubTokenInput.value.trim();
     const status = document.getElementById('githubCommitStatus');
     const commitButton = document.getElementById('commitVocabButton');
+    if (!token) {
+      status.textContent = 'Enter a GitHub token to commit the vocabulary.';
+      return;
+    }
 
     commitButton.disabled = true;
     status.textContent = 'Committing vocabulary progress...';
@@ -626,7 +630,7 @@ async function generateLearningQueue(bookSelected) {
       });
 
       const finalQuizQueue = buildFinalQuizQueue(filteredVocabList);
-      learningQueue.push(...finalQuizQueue);
+      //learningQueue.push(...finalQuizQueue);
     }
     currentStep = 0;
     traceLearn('generateLearningQueue ready', {
