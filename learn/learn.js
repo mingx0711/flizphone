@@ -398,26 +398,37 @@ function sampleWords(words, count) {
   return shuffled.slice(0, count);
 }
 
+function getEligibleLearnedWords(words) {
+  const learnedWords = words.filter(word => Number(word.learnedTime) > 0);
+  if (learnedWords.length === 0) return [];
+
+  const highestLearnedTime = Math.max(...learnedWords.map(word => Number(word.learnedTime)));
+  const targetLearnedTime = highestLearnedTime > 1
+    ? highestLearnedTime - 1
+    : highestLearnedTime;
+  return learnedWords.filter(word => Number(word.learnedTime) === targetLearnedTime);
+}
+
 function selectWordsForFocus(words, selectedFocus) {
   const unlearnedWords = words.filter(word => !(Number(word.learnedTime) > 0));
-  const learnedWords = words.filter(word => Number(word.learnedTime) > 0);
+  const learnedWords = getEligibleLearnedWords(words);
 
   if (selectedFocus === 'revise') {
-    return sampleWords(learnedWords, 18);
+    return sampleWords(learnedWords, 4);
   }
   if (selectedFocus === 'random') {
     const selectedWords = [
-      ...sampleWords(unlearnedWords, 12),
-      ...sampleWords(learnedWords, 6)
+      ...sampleWords(unlearnedWords, 4),
+      ...sampleWords(learnedWords, 1)
     ];
     shuffleArray(selectedWords);
     return selectedWords;
   }
 
-  const newestWords = unlearnedWords.slice(-12).reverse();
+  const newestWords = unlearnedWords.slice(-4).reverse();
   return [
     ...newestWords,
-    ...sampleWords(words.filter(word => Number(word.learnedTime) > 1), 6)
+    ...sampleWords(learnedWords, 1)
   ];
 }
 async function generateLearningQueue(bookSelected) {
