@@ -273,14 +273,6 @@
       }
     }
 
-    #progressContainer,
-    #wordsToRevise,
-    #newLastCard,
-    #newestOptionCard,
-    #reviseOptionCard {
-      display: none !important
-    }
-
     body {
       font-size: 1rem
     }
@@ -331,10 +323,6 @@
 
     #stepCounter .step-pill {
       display: none
-    }
-
-    #initContainer {
-      display: none !important
     }
 
     #speak {
@@ -479,7 +467,7 @@
   </div>
 
   <!-- INITIALIZATION SCREEN -->
-  <div class="init-container" id="initContainer" style="display:none">
+  <div class="init-container" id="initContainer" style="display:flex">
     <div class="text-center mb-4">
       <h1 class="text-2xl font-bold mb-1">Study Session</h1>
       <p class="text-gray-400 text-sm">Choose how you'd like to learn today.</p>
@@ -496,48 +484,28 @@
     </div>
 
     <div class="space-y-3 mt-2">
-      <div class="focus-option-card !border-orange-100 !bg-orange-50/20" id="newLastCard">
-        <input type="radio" id="newLastOption" name="focusOption" value="newLast">
-        <label id="newLastLabel" for="newLastOption" class="text-sm font-bold cursor-pointer flex-grow py-1">
-          Progress: 10 new words since last time
-        </label>
-      </div>
-
       <div class="grid grid-cols-1 gap-2">
         <div class="focus-option-card">
-          <input type="radio" name="focusOption" value="newest" id="newFirstOption">
+          <input type="radio" name="focusOption" value="newest" id="newFirstOption" checked>
           <label for="newFirstOption" class="text-sm font-medium cursor-pointer flex-grow">Newest additions
-            first</label>
+            first </label>
         </div>
         <div class="focus-option-card">
-          <input type="radio" name="focusOption" value="random" id="randomOption" checked>
-          <label for="randomOption" class="text-sm font-medium cursor-pointer flex-grow">Choose 18 random words</label>
+          <input type="radio" name="focusOption" value="random" id="randomOption">
+          <label for="randomOption" class="text-sm font-medium cursor-pointer flex-grow">Shuffle unlearned words
+          </label>
         </div>
         <div class="focus-option-card">
           <input type="radio" name="focusOption" value="revise" id="reviseOption">
-          <label for="reviseOption" class="text-sm font-medium cursor-pointer flex-grow">Revise learned words</label>
+          <label for="reviseOption" class="text-sm font-medium cursor-pointer flex-grow">Revise learned words
+          </label>
         </div>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-3 text-sm font-semibold text-gray-600">
-      <div class="number-input-group" id="wordsToLearn">
-        <label for="vocabCount">Words to learn</label>
-        <input type="number" id="vocabCount" min="4" value="18" readonly>
-      </div>
-      <div class="number-input-group" id="wordsToRevise">
-        <label for="learnedVocabCount">Add some learned vocabs to revise</label>
-        <input type="number" id="learnedVocabCount" min="0" value="0" readonly>
-      </div>
-      <div class="number-input-group">
-        <div>Total words:</div>
-        <p id="totalWords" style="margin-right: 3.3%;">
       </div>
     </div>
 
     <button class="ui fluid large button" id="start"
       style="background: var(--accent-sage); color: white; border-radius: 16px; padding: 20px; font-weight: 700; letter-spacing: 0.02em; margin-top: 10px;">
-      Start Studying
+      Start
     </button>
   </div>
 
@@ -547,6 +515,20 @@
     <div class="header text-2xl mb-2">Excellent Work!</div>
     <p>You've reached the end of this session, congrats for going through the vocabs. Refresh to start another round.
     </p>
+    <div id="githubCommitControls" class="mt-4">
+      <label for="githubToken" class="block text-left text-sm font-semibold">GitHub fine-grained token
+        (Contents: read and write)</label>
+      <input id="githubToken" type="password" autocomplete="off" spellcheck="false"
+        placeholder="Paste a token with access to mingx0711/vocab.json"
+        style="width: 100%; margin: .5rem 0; padding: .8rem; border: 1px solid #d5d1c9; border-radius: 10px;">
+      <p class="text-xs text-left">Saved in this browser's local storage as you enter it; it is not added to GitHub.</p>
+      <button id="commitVocabButton" class="ui fluid button"
+        style="background: var(--accent-sage); color: white; border-radius: 12px; padding: 14px;">
+        Commit vocabulary progress to GitHub
+      </button>
+      <button id="forgetGithubToken" class="ui basic button" type="button">Forget saved token</button>
+      <p id="githubCommitStatus" role="status" aria-live="polite"></p>
+    </div>
   </div>
 
   <!-- LEARNING CONTENT -->

@@ -3183,16 +3183,14 @@ export function setupSpellingQuiz(correctVocab, config = {}) {
 }
 
 export function normalizeSpelling(value, language = null) {
+  value = (value || "").replace(/[\s()/]/g, '');
   switch (language) {
     case LANGUAGES.GERMAN:
       value = value.replaceAll("ss", "ß");
       value = value.replaceAll("oe", "ö");
       value = value.replaceAll("ae", "ä");
       value = value.replaceAll("ue", "ü");
-      value = value.replaceAll("(", "");
-      value = value.replaceAll(")", "");
-
-      return value.trim().toLowerCase();
+      return value.toLowerCase();
   }
-  return (value || "").trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }

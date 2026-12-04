@@ -2,16 +2,12 @@ import * as utils from '../utils/index.js';
 import { QUIZ_TYPES } from '../utils/quiz.js';
 let currentVocabIndex = null;
 let vocabList = [];
-let firstbook = "";
 let currentQuizWord = null;
-let sortedNewWordsByLang = {};
 let currentLanguage;
 let wordToSpeak;
 let latinMedieval = false;
-let wordsToRevise;
 let currentQuizDefinition = null;
 let quizType = null;
-let newWordsCount = 0;
 let isPairCorrect = null;
 let filteredVocabList = []
 let currentStep = null;
@@ -26,12 +22,11 @@ let focusOption;
 let conjToTest;
 let shouldSpeak = false;
 let correctConj;
-let totalVocabList = []
 let wrongVocabs = [];
 let learningQueue = [];
-let learnedWords = []
 let currentSpellingReview = null;
 let hasStartedLearning = false;
+let hasFinishedLearning = false;
 const DEBUG_LEARN = false;
 const traceLearn = (...args) => {
   if (DEBUG_LEARN) {
@@ -117,59 +112,26 @@ function getSpeechLang(code) {
   };
   return langMap[code.toLowerCase()] || "en-US"; // Default fallback
 }
-function getNewWordsData() {
-  let newLastOptionLabel = document.getElementById('newLastLabel');
-  let sortedNewWordsByLang = {};
-  return new Promise(resolve => {
-    chrome.storage.local.get('vocabList', function (data) {
-      if (data.vocabList) {
-        let vocabList = data.vocabList;
-        // Group vocab by language
-        const grouped = {};
-        vocabList.forEach(vocab => {
-          const lang = vocab.language || utils.nameToAbbr[vocab.book] || 'unknown';
-          if (!grouped[lang]) grouped[lang] = [];
-          grouped[lang].push(vocab);
-        });
-
-        // For each language, find first learned index and count new words
-        Object.entries(grouped).forEach(([lang, words]) => {
-          const reversed = words.slice().reverse();
-          const firstLearnedIdx = reversed.findIndex(vocab => vocab.hasOwnProperty('learnedTime'));
-          if (firstLearnedIdx === -1 || firstLearnedIdx === 0) {
-            sortedNewWordsByLang[lang] = 0;
-          } else {
-            sortedNewWordsByLang[lang] = firstLearnedIdx;
-          }
-        });
-
-        // Sort by language name (alphabetically)
-        const sortedLangs = Object.keys(sortedNewWordsByLang).sort();
-        const sortedResult = {};
-        sortedLangs.forEach(lang => {
-          sortedResult[lang] = sortedNewWordsByLang[lang];
-        });
-
-        //////console.log(sortedResult);
-        resolve(sortedResult);
-      } else {
-        resolve({});
-      }
-    });
-  });
-}
-document.getElementById('vocabCount').addEventListener('input', function () {
-  if (this.value < 4) this.value = 4;
-});
-let learnCount = 0;
 document.addEventListener('DOMContentLoaded', async function () {
+  const githubTokenStorageKey = 'flixToolGitHubToken';
+  const githubTokenInput = document.getElementById('githubToken');
+  githubTokenInput.value = localStorage.getItem(githubTokenStorageKey) || '';
+  githubTokenInput.addEventListener('input', function () {
+    try {
+      if (githubTokenInput.value) {
+        localStorage.setItem(githubTokenStorageKey, githubTokenInput.value);
+      } else {
+        localStorage.removeItem(githubTokenStorageKey);
+      }
+    } catch (error) {
+      console.error('Could not save the GitHub token locally:', error);
+      document.getElementById('githubCommitStatus').textContent = 'Could not save the token in this browser.';
+    }
+  });
   document.getElementById('vocabFlashcard').style.display = 'none';
   document.getElementById('quizContainer').style.display = 'none';
   document.getElementById('trueFalseContainer').style.display = 'none';
   document.getElementById('nextButton').style.display = 'none';
-  const newLastOption = document.getElementById('newLastOption');
-  const newLastOptionLabel = document.getElementById('newLastLabel');
-
   chrome.storage.local.get(['selectedBG'], function (result) {
     if (result.selectedBG) {
       utils.changeBG(result.selectedBG);
@@ -181,40 +143,31 @@ document.addEventListener('DOMContentLoaded', async function () {
     }
     latinMedieval = data.medievalPronunciation;
   });
-  await populateBookSelector();
+  try {
+    await populateBookSelector();
+  } catch (error) {
+    console.error('Could not load vocabulary:', error);
+    document.getElementById('progressLabel').textContent = 'Could not load vocabulary. Refresh the page to try again.';
+    document.getElementById('bookSelector').disabled = true;
+    document.getElementById('start').disabled = true;
+    return;
+  }
   const selector = document.getElementById("bookSelector");
-  const container = document.querySelector(".progress-container");
-  const bar = document.querySelector(".progress-bar");
-  const label = document.querySelector(".progress-label");
-  async function updateProgress() {
-    const book = selector.value || selector
-
-    const newWordsData = await getNewWordsData();
-    newWordsCount = newWordsData[utils.nameToAbbr[selector.value.toLowerCase()]] || 0;
-
-    if (newWordsCount > 4) {
-      //console.log(newWordsCount)
-      document.getElementById('newLastCard').style.display = '';
-      newLastOptionLabel.style.display = '';
-      document.getElementById('newLastOption').style.display = '';
-      newLastOption.checked = true;
-      document.getElementById('newFirstOption').checked = false;
-      document.getElementById('newLastLabel').innerHTML = `You have added <strong>${newWordsCount}</strong> new vocabs to this deck since you last learned, learn them`
-    } else {
-      document.getElementById('newLastCard').style.display = 'none';
-      newLastOptionLabel.style.display = 'none';
-      document.getElementById('newLastOption').style.display = 'none';
-      newLastOption.checked = false;
-      document.getElementById('newFirstOption').checked = true;
-      updateWordsToLearnVisibility()
-    }
-    updateWordsToLearnVisibility();
-    updateTotalWords()
+  if (!selector.options.length) {
+    document.getElementById('progressLabel').textContent = 'No vocabulary is available for this language.';
+    selector.disabled = true;
+    document.getElementById('start').disabled = true;
+    return;
+  }
+  function updateProgress() {
+    const book = selector.value;
     if (book) {
       chrome.storage.local.get('vocabList', function (data) {
         if (data.vocabList) {
-          let vocabList = data.vocabList;
-          let filteredVocabList = vocabList.filter(vocab => vocab.book === selector.value);
+          const filteredVocabList = data.vocabList.filter(vocab =>
+            vocab.book === selector.value &&
+            (!requestedLanguage || getVocabLanguage(vocab) === requestedLanguage)
+          );
 
           const total = filteredVocabList.length;
           if (total === 0) return;
@@ -258,22 +211,12 @@ document.addEventListener('DOMContentLoaded', async function () {
             container.appendChild(bar);
           }
           const minTime = Math.min(...filteredVocabList.map(item => item.learnedTime ?? 0));
-          let learnedCount = filteredVocabList.filter(vocab => vocab.learnedTime > minTime).length;
-          if (learnedCount <= 6) {
-            document.getElementById("wordsToRevise").style.display = 'none';
-            document.getElementById("learnedVocabCount").value = 0;
-            updateTotalWords();
-          } else {
-            document.getElementById("wordsToRevise").style.display = '';
-            document.getElementById("learnedVocabCount").value = 6;
-            updateTotalWords();
-          }
+          const learnedCount = filteredVocabList.filter(vocab => vocab.learnedTime > minTime).length;
           //console.log(counts)
           let revisedCount = 0;
           for (let i = 2; i <= 8; i++) {
             revisedCount += parseInt(counts[i]) || 0;
           }
-          const percentage = learnedCount / filteredVocabList.length * 100;
           const count = "learned & revised: " + revisedCount + " / learned: " + learnedCount + " / total: " + filteredVocabList.length;
           document.getElementById("progressLabel").textContent = count + " ";
           for (let i = 0; i < minTime; i++) {
@@ -282,26 +225,19 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
       });
     }
-    else {
-      container.style.display = "none";
-    }
   }
 
   selector.addEventListener("change", updateProgress);
-  selector.addEventListener("change", updateWordsToLearnVisibility);
 
   chrome.storage.local.get('vocabList', function (data) {
-    if (data.vocabList) {
+    if (Array.isArray(data.vocabList)) {
       vocabList = data.vocabList;
-
     }
   });
 
   updateProgress()
-  updateWordsToLearnVisibility();
-
   const startLearning = () => {
-    traceLearn('startLearning called', { hasStartedLearning, currentStep, learnCount });
+    traceLearn('startLearning called', { hasStartedLearning, currentStep });
     if (hasStartedLearning) {
       traceLearn('startLearning blocked: already started');
       return;
@@ -309,17 +245,13 @@ document.addEventListener('DOMContentLoaded', async function () {
     hasStartedLearning = true;
     traceLearn('startLearning: begin queue generation');
 
-    learnCount = 18;
-    focusOption = 'random';
+    focusOption = document.querySelector('input[name="focusOption"]:checked')?.value || 'newest';
     const selectedCollection = selector.value;
-    wordsToRevise = document.getElementById('learnedVocabCount').value;
 
-    document.getElementById('initContainer').style.display = 'none';
     traceLearn('startLearning: selected collection', selectedCollection);
     generateLearningQueue(selectedCollection);
   };
   document.getElementById('start').addEventListener('click', startLearning);
-  startLearning();
 
   document.getElementById('nextButton').addEventListener('click', function () {
     currentStep += 1;
@@ -383,40 +315,26 @@ document.addEventListener('DOMContentLoaded', async function () {
     });
   }
 
-  document.getElementById('learnedVocabCount').addEventListener('change', function () {
-    updateTotalWords();
-  });
+  document.getElementById('commitVocabButton').addEventListener('click', async function () {
+    const status = document.getElementById('githubCommitStatus');
+    const commitButton = document.getElementById('commitVocabButton');
+    const token = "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";
 
-  document.getElementById('wordsToLearn').addEventListener('change', function () {
-    updateTotalWords();
-  });
-
-  function updateWordsToLearnVisibility() {
-    const selected = document.querySelector('input[name="focusOption"]:checked')?.value;
-    const wordsToLearn = document.getElementById('wordsToLearn');
-    if (selected === 'newLast') {
-      wordsToLearn.style.display = 'none';
-    } else {
-      wordsToLearn.style.display = '';
+    status.textContent = 'Committing vocabulary progress...';
+    try {
+      localStorage.setItem(githubTokenStorageKey, token);
+      const { vocabList: updatedVocabList } = await chrome.storage.local.get('vocabList');
+      if (!Array.isArray(updatedVocabList)) {
+        throw new Error('The updated vocabulary list is unavailable.');
+      }
+      const commit = await commitVocabToGitHub(updatedVocabList, token);
+      status.textContent = `Committed successfully (${commit.sha.slice(0, 7)}).`;
+    } catch (error) {
+      console.error('Could not commit vocabulary to GitHub:', error);
+      status.textContent = error.message || 'Could not commit vocabulary to GitHub.';
+    } finally {
+      commitButton.disabled = false;
     }
-  }
-
-  function updateTotalWords() {
-    let toLearn = parseInt(document.getElementById('vocabCount')?.value || 0) + parseInt(document.getElementById('learnedVocabCount').value || 0);
-    const selected = document.querySelector('input[name="focusOption"]:checked')?.value;
-    if (selected === 'newLast') {
-      toLearn = newWordsCount + parseInt(document.getElementById('learnedVocabCount').value || 0);
-    }
-    document.getElementById('totalWords').innerHTML = "<b style='font-size:2.5vh; color: #41625f;'>" + toLearn + "</b>";
-  }
-
-  updateWordsToLearnVisibility();
-  updateTotalWords();
-
-  // update whenever user changes focus option
-  document.querySelectorAll('input[name="focusOption"]').forEach(radio => {
-    radio.addEventListener('change', updateWordsToLearnVisibility);
-    radio.addEventListener('change', updateTotalWords);
   });
 }
 );
@@ -468,58 +386,49 @@ function toggleCurrentWordFocus() {
   });
 }
 
-function getLeastLearnedAmount(arr) {
-  let leastLearned = Math.min(...filteredVocabList.map(item => item.learnedTime ?? 0));
-  let res = [];
-  //console.log("Focus option selected: " + focusOption);
-  const maxEntry = arr.slice().reduce((max, entry) =>
-    (entry.learnedTime > (max?.learnedTime ?? -Infinity)) ? entry : max
-    , null);
-  if (wordsToRevise > 0) {
-    res = getLearnedWords(arr, wordsToRevise);
-  }
-  if (focusOption === "random") {
-    shuffleArray(arr);
-    res = res.concat(arr
-      .slice() // make a copy
-      .sort((a, b) => {
-        const aTime = a.learnedTime ?? -Infinity;
-        const bTime = b.learnedTime ?? -Infinity;
-        return aTime - bTime;
-      })
-      .slice(0, learnCount));
-  } else if (focusOption === "newLast") {
-    const reversedList = arr.slice().reverse();
-    const firstLearnedIdx = reversedList.findIndex(vocab => vocab.hasOwnProperty('learnedTime'));
-    //////console.log(firstLearnedIdx)
-    res = res.concat(reversedList.slice(0, firstLearnedIdx));
-  } else if (focusOption === "revise") {
-    if (wordsToRevise > 0) {
-      learnCount += parseInt(wordsToRevise);
-    }
-    return getLearnedWords(arr, learnCount);
-  } else {
-    //console.log("Newest")
-    res = res.concat(arr.slice().reverse()
-      .filter(item => !('learnedTime' in item) || item.learnedTime === leastLearned)
-      .slice(0, learnCount))
-  }
-  shuffleArray(res);
-  return res;
+function sampleWords(words, count) {
+  const shuffled = words.slice();
+  shuffleArray(shuffled);
+  return shuffled.slice(0, count);
 }
 
-function getLearnedWords(arr, learnCount) {
-  let leastLearned = Math.min(...filteredVocabList.map(item => item.learnedTime ?? 0));
-  let learnedWords = arr.slice().filter(item => item.learnedTime === leastLearned + 1);
-  shuffleArray(learnedWords);
-  return learnedWords.slice(0, learnCount);
+function selectWordsForFocus(words, selectedFocus) {
+  const unlearnedWords = words.filter(word => !(Number(word.learnedTime) > 0));
+  const highestLearnedTime = words.reduce(
+    (highest, word) => Math.max(highest, Number(word.learnedTime) || 0),
+    0
+  );
+  const nextLearnedTime = highestLearnedTime > 1
+    ? highestLearnedTime - 1
+    : highestLearnedTime;
+  const learnedWords = words.filter(word => Number(word.learnedTime) === nextLearnedTime && nextLearnedTime > 0);
+
+  if (selectedFocus === 'revise') {
+    return sampleWords(learnedWords, 4);
+  }
+  if (selectedFocus === 'random') {
+    const unlearnedCount = learnedWords.length === 0 ? 4 : 3;
+    const selectedUnlearnedWords = sampleWords(unlearnedWords, Math.min(unlearnedCount, unlearnedWords.length));
+    const selectedWords = [
+      ...selectedUnlearnedWords,
+      ...sampleWords(learnedWords, 4 - selectedUnlearnedWords.length)
+    ];
+    shuffleArray(selectedWords);
+    return selectedWords;
+  }
+
+  const selectedLearnedWords = sampleWords(learnedWords, Math.min(2, learnedWords.length));
+  const newestWords = unlearnedWords.slice().reverse().slice(0, 5 - selectedLearnedWords.length);
+  return [
+    ...newestWords,
+    ...selectedLearnedWords
+  ];
 }
 async function generateLearningQueue(bookSelected) {
   traceLearn('generateLearningQueue start', { bookSelected });
   const wordQuizCounts = {};
   const wordQuizTypeCounts = {};
   learningQueue = [];
-  learnedWords = [];
 
   function addQuizToQueue(targetQueue, type, wordObj) {
     const word = wordObj.word;
@@ -647,79 +556,79 @@ async function generateLearningQueue(bookSelected) {
   }
 
   await chrome.storage.local.get('vocabList', function (data) {
-    if (data.vocabList) {
-      vocabList = data.vocabList;
-      currentVocabIndex = -1;
-      if (vocabList.length < 10) {
-        document.getElementById('vocabFlashcard').textContent = "Come back after there's more vocabs";
-        return;
-      }
-
-      if (!bookSelected) {
-        traceLearn('generateLearningQueue stopped: no collection selected');
-        document.getElementById('vocabFlashcard').textContent = 'Select a collection before starting.';
-        return;
-      }
-      const selectedLanguage = requestedLanguage || normalizeLanguage(bookSelected);
-      const collectionVocabList = vocabList.filter(vocab => vocab.book === bookSelected);
-      const mismatchedLanguageWords = selectedLanguage
-        ? collectionVocabList.filter(vocab => getVocabLanguage(vocab) !== selectedLanguage)
-        : [];
-      filteredVocabList = collectionVocabList.filter(vocab => {
-        if (!selectedLanguage) return true;
-        return getVocabLanguage(vocab) === selectedLanguage;
-      });
-      traceLearn('generateLearningQueue filtered words', {
-        selectedCollection: bookSelected,
-        selectedLanguage: selectedLanguage || 'unknown',
-        excludedMismatchedLanguageCount: mismatchedLanguageWords.length,
-        excludedExamples: mismatchedLanguageWords.slice(0, 10).map(({ word, language }) => ({ word, language })),
-        matchingWords: filteredVocabList.length,
-        availableBooks: [...new Set(vocabList.map(vocab => vocab.book))],
-        languages: filteredVocabList.reduce((counts, vocab) => {
-          const language = vocab.language || 'missing';
-          counts[language] = (counts[language] || 0) + 1;
-          return counts;
-        }, {})
-      });
-      shuffleArray(filteredVocabList);
-      filteredVocabList = filteredVocabList.slice(0, 18);
-      totalVocabList = filteredVocabList;
-      ////console.log(filteredVocabList)
-      document.getElementById('start').style.display = 'none';
-      document.getElementById('nextButton').style.display = '';
-      document.getElementById('stepCounter').style.display = '';
-      document.getElementById('initContainer').style.display = 'none';
-      document.getElementById('bookSelector').style.display = 'none';
-      document.getElementById('quizContainer').style.display = '';
-      document.getElementById('nextButton').style.display = 'none';
-      totalNoCount = filteredVocabList.length;
-      if (filteredVocabList.length === 0) {
-        document.getElementById('vocabFlashcard').textContent = "No vocabulary to test.";
-        document.getElementById('nextButton').style.display = 'none';
-        return;
-      }
-      currentLanguage = utils.detectLanguage(filteredVocabList);
-
-      filteredVocabList.forEach(wordObj => {
-        wordQuizCounts[wordObj.word] = 0;
-        wordQuizTypeCounts[wordObj.word] = {};
-      });
-      const flashcardBatches = getFlashcardBatches(filteredVocabList);
-
-      flashcardBatches.forEach(batchWords => {
-        batchWords.forEach(wordObj => {
-          learningQueue.push({ type: 'flashcard', word: wordObj });
-          learnedWords.push(wordObj);
-        });
-
-        const batchQuizQueue = buildQuizQueueForBatch(batchWords);
-        learningQueue.push(...batchQuizQueue);
-      });
-
-      const finalQuizQueue = buildFinalQuizQueue(filteredVocabList);
-      learningQueue.push(...finalQuizQueue);
+    if (!Array.isArray(data.vocabList)) {
+      document.getElementById('vocabFlashcard').textContent = 'Could not load vocabulary. Refresh the page to try again.';
+      document.getElementById('vocabFlashcard').style.display = 'block';
+      hasStartedLearning = false;
+      return;
     }
+
+    vocabList = data.vocabList;
+    currentVocabIndex = -1;
+
+    if (!bookSelected) {
+      traceLearn('generateLearningQueue stopped: no collection selected');
+      document.getElementById('vocabFlashcard').textContent = 'Select a collection before starting.';
+      hasStartedLearning = false;
+      return;
+    }
+    const selectedLanguage = requestedLanguage || normalizeLanguage(bookSelected);
+    const collectionVocabList = vocabList.filter(vocab => vocab.book === bookSelected);
+    const mismatchedLanguageWords = selectedLanguage
+      ? collectionVocabList.filter(vocab => getVocabLanguage(vocab) !== selectedLanguage)
+      : [];
+    filteredVocabList = collectionVocabList.filter(vocab => {
+      if (!selectedLanguage) return true;
+      return getVocabLanguage(vocab) === selectedLanguage;
+    });
+    traceLearn('generateLearningQueue filtered words', {
+      selectedCollection: bookSelected,
+      selectedLanguage: selectedLanguage || 'unknown',
+      excludedMismatchedLanguageCount: mismatchedLanguageWords.length,
+      excludedExamples: mismatchedLanguageWords.slice(0, 10).map(({ word, language }) => ({ word, language })),
+      matchingWords: filteredVocabList.length,
+      availableBooks: [...new Set(vocabList.map(vocab => vocab.book))],
+      languages: filteredVocabList.reduce((counts, vocab) => {
+        const language = vocab.language || 'missing';
+        counts[language] = (counts[language] || 0) + 1;
+        return counts;
+      }, {})
+    });
+    filteredVocabList = selectWordsForFocus(filteredVocabList, focusOption);
+    ////console.log(filteredVocabList)
+    totalNoCount = filteredVocabList.length;
+    if (filteredVocabList.length < 4) {
+      document.getElementById('vocabFlashcard').textContent = "Not enough vocabulary in this collection to start.";
+      document.getElementById('vocabFlashcard').style.display = 'block';
+      hasStartedLearning = false;
+      return;
+    }
+    document.getElementById('vocabFlashcard').style.display = 'none';
+    document.getElementById('start').style.display = 'none';
+    document.getElementById('nextButton').style.display = 'none';
+    document.getElementById('stepCounter').style.display = '';
+    document.getElementById('initContainer').style.display = 'none';
+    document.getElementById('bookSelector').style.display = 'none';
+    document.getElementById('quizContainer').style.display = '';
+    currentLanguage = utils.detectLanguage(filteredVocabList);
+
+    filteredVocabList.forEach(wordObj => {
+      wordQuizCounts[wordObj.word] = 0;
+      wordQuizTypeCounts[wordObj.word] = {};
+    });
+    const flashcardBatches = getFlashcardBatches(filteredVocabList);
+
+    flashcardBatches.forEach(batchWords => {
+      batchWords.forEach(wordObj => {
+        learningQueue.push({ type: 'flashcard', word: wordObj });
+      });
+
+      const batchQuizQueue = buildQuizQueueForBatch(batchWords);
+      learningQueue.push(...batchQuizQueue);
+    });
+
+    const finalQuizQueue = buildFinalQuizQueue(filteredVocabList);
+    //learningQueue.push(...finalQuizQueue);
     currentStep = 0;
     traceLearn('generateLearningQueue ready', {
       queueLength: learningQueue.length,
@@ -749,7 +658,16 @@ function showNextLearningStep() {
   // If queue is empty, finish
   ////////console.log("CurrentStep is" + currentStep)
   if (currentStep >= learningQueue.length) {
-    endTest();
+    endTest().catch(error => {
+      console.error('Could not save learning progress:', error);
+      const completionMessage = document.getElementById('donzo');
+      completionMessage.classList.remove('positive');
+      completionMessage.classList.add('negative');
+      completionMessage.querySelector('.header').textContent = 'Could not save progress';
+      completionMessage.querySelector('p').textContent = 'Your learning progress could not be saved. Refresh the page and try again.';
+      document.getElementById('githubCommitControls').style.display = 'none';
+      completionMessage.style.display = 'block';
+    });
     return;
   }
   const step = learningQueue[currentStep];
@@ -957,37 +875,22 @@ function quizStyle8() {
   currentTest = { quizStyle: "Pronounciation", vocab: correctVocab.word, book: correctVocab.book };
 }
 async function populateBookSelector() {
-  return new Promise(resolve => {
-
-    var first = true;
-    chrome.storage.local.get({ bookList: [], vocabList: [] }, (result) => {
-      const bookList = result.bookList ? result.bookList : "Default";
-      const vocabList = result.vocabList || [];
-      let selectedBook = '';
-      // Clear existing options except for the default option
-      // Add books as options
-      bookList.forEach(book => {
-        if (first) { firstbook = book; first = false; }
-        let option = document.createElement('option');
-
-        option.textContent = book;
-        option.value = book;
-
-        document.getElementById('bookSelector').add(option);
-      });
-      if (requestedLanguage) {
-        selectedBook = bookList.find(book => vocabList.some(vocab =>
-          vocab.book === book && getVocabLanguage(vocab) === requestedLanguage
-        ));
-        if (selectedBook) {
-          firstbook = selectedBook;
-          document.getElementById('bookSelector').value = selectedBook;
-        }
-      }
-      resolve(firstbook);
-      return firstbook;
-    });
+  const result = await chrome.storage.local.get('vocabList');
+  const vocabList = Array.isArray(result.vocabList) ? result.vocabList : [];
+  const bookList = [...new Set(vocabList
+    .filter(vocab => !requestedLanguage || getVocabLanguage(vocab) === requestedLanguage)
+    .map(vocab => vocab.book)
+    .filter(Boolean))];
+  bookList.forEach(book => {
+    const option = document.createElement('option');
+    option.textContent = book;
+    option.value = book;
+    document.getElementById('bookSelector').add(option);
   });
+  const firstBook = bookList[0];
+  if (firstBook) {
+    document.getElementById('bookSelector').value = firstBook;
+  }
 }
 
 function showNextItem() {
@@ -1340,22 +1243,88 @@ function shuffleArray(array) {
     [array[i], array[j]] = [array[j], array[i]];
   }
 }
-function endTest() {
+
+async function commitVocabToGitHub(vocabList, token) {
+  const apiUrl = 'https://api.github.com/repos/mingx0711/vocab.json';
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+  const treeResponse = await fetch(`${apiUrl}/git/trees/main?recursive=1`, { headers });
+  if (!treeResponse.ok) {
+    const error = await treeResponse.json();
+    throw new Error(error.message || `GitHub returned ${treeResponse.status} while reading the repository.`);
+  }
+  const tree = await treeResponse.json();
+  const vocabFile = tree.tree.find(entry => entry.path === 'vocab.json' && entry.type === 'blob');
+  if (!vocabFile) {
+    throw new Error('Could not find vocab.json on the main branch.');
+  }
+
+  const json = JSON.stringify({ vocabList }, null, 2) + '\n';
+  const bytes = new TextEncoder().encode(json);
+  const base64Chunks = [];
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    base64Chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+  }
+
+  const updateResponse = await fetch(`${apiUrl}/contents/vocab.json`, {
+    method: 'PUT',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      message: `Update vocabulary progress (${new Date().toISOString()})`,
+      content: btoa(base64Chunks.join('')),
+      sha: vocabFile.sha,
+      branch: 'main'
+    })
+  });
+  if (!updateResponse.ok) {
+    const error = await updateResponse.json();
+    throw new Error(error.message || `GitHub returned ${updateResponse.status} while updating vocab.json.`);
+  }
+  const result = await updateResponse.json();
+  return result.commit;
+}
+
+function getLocalVocabularyStorage() {
+  const localStorageArea = globalThis.browser?.storage?.local || globalThis.chrome?.storage?.local;
+  if (!localStorageArea) {
+    throw new Error('Local vocabulary storage is unavailable in this browser.');
+  }
+  return localStorageArea;
+}
+
+async function endTest() {
+  if (hasFinishedLearning) return;
+  hasFinishedLearning = true;
   document.getElementById("stepCounter").style.display = 'none'
   document.getElementById("quizContainer").style.display = 'none'
   document.getElementById("trueFalseContainer").style.display = 'none'
-  // Mark all words in learningQueue as learned
-  const seenWords = new Set();
-  learningQueue.forEach(item => {
-    if (item.word && !seenWords.has(item.word.word)) {
-      seenWords.add(item.word.word);
+
+  const vocabularyStorage = getLocalVocabularyStorage();
+  const { vocabList: storedVocabList } = await vocabularyStorage.get('vocabList');
+  if (!Array.isArray(storedVocabList)) {
+    throw new Error('Could not save learning progress: vocabulary list is unavailable');
+  }
+  const completedEntries = new Set();
+  for (const word of filteredVocabList) {
+    const identity = JSON.stringify([word.book, word.language, word.word, word.definition]);
+    if (completedEntries.has(identity)) continue;
+    completedEntries.add(identity);
+
+    const index = getWordMatchIndex(storedVocabList, word);
+    if (index === -1) {
+      throw new Error(`Could not save learning progress for "${word.word}"`);
     }
-  });
-  chrome.storage.local.get('vocabList', function (data) {
-    if (data.vocabList) {
-      // Preserve quiz answers and focus flags without recording learning time.
-    }
-  });
+    storedVocabList[index].learnedTime = (Number(storedVocabList[index].learnedTime) || 0) + 1;
+  }
+  await vocabularyStorage.set({ vocabList: storedVocabList });
+  vocabList = storedVocabList;
 
   if (wrongVocabs.length >= 4) {
     document.getElementById("redo").style.display = '';

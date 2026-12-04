@@ -1,20 +1,45 @@
 (function () {
   // Lightweight browser compatibility for pages that normally run as an extension.
-  // Data lives only in this page's memory; nothing is written to a database.
   const values = new Map();
+  const learnedTimeStorageKey = 'flixToolLearnedTimeOverrides';
   let vocabPromise;
+
+  function getVocabKey(vocab) {
+    return JSON.stringify([vocab.book, vocab.language, vocab.word, vocab.definition]);
+  }
 
   function loadVocab() {
     if (!vocabPromise) {
-      vocabPromise = fetch('/vocab.json')
+      vocabPromise = fetch('https://raw.githubusercontent.com/mingx0711/vocab.json/main/vocab.json')
         .then(response => {
-          console.log(response)
-          if (!response.ok) throw new Error('Could not load vocab.json');
+          if (!response.ok) throw new Error('Could not load the vocabulary repository');
           return response.json();
         })
-        .then(data => Array.isArray(data) ? data : data.vocabList || []);
+        .then(data => {
+          const vocabList = Array.isArray(data) ? data : data.vocabList;
+          if (!Array.isArray(vocabList)) {
+            throw new Error('The vocabulary repository does not contain a vocabList array');
+          }
+          const learnedTimeOverrides = JSON.parse(localStorage.getItem(learnedTimeStorageKey) || '{}');
+          return vocabList.map(vocab => {
+            const key = getVocabKey(vocab);
+            return Object.prototype.hasOwnProperty.call(learnedTimeOverrides, key)
+              ? { ...vocab, learnedTime: learnedTimeOverrides[key] }
+              : vocab;
+          });
+        });
     }
     return vocabPromise;
+  }
+
+  function saveLearnedTimeOverrides(vocabList) {
+    const learnedTimeOverrides = {};
+    vocabList.forEach(vocab => {
+      if (Number.isFinite(Number(vocab.learnedTime))) {
+        learnedTimeOverrides[getVocabKey(vocab)] = Number(vocab.learnedTime);
+      }
+    });
+    localStorage.setItem(learnedTimeStorageKey, JSON.stringify(learnedTimeOverrides));
   }
 
   async function defaults() {
@@ -49,7 +74,12 @@
       return result;
     },
     set(items, callback) {
-      for (const [key, value] of Object.entries(items)) values.set(key, value);
+      for (const [key, value] of Object.entries(items)) {
+        values.set(key, value);
+        if (key === 'vocabList' && Array.isArray(value)) {
+          saveLearnedTimeOverrides(value);
+        }
+      }
       if (callback) callback();
       return Promise.resolve();
     },
