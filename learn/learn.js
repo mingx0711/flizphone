@@ -316,10 +316,16 @@ document.addEventListener('DOMContentLoaded', async function () {
   }
 
   document.getElementById('commitVocabButton').addEventListener('click', async function () {
+    const tokenInput = document.getElementById('githubToken');
     const status = document.getElementById('githubCommitStatus');
     const commitButton = document.getElementById('commitVocabButton');
-    const token = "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";
+    const token = tokenInput.value.trim();
+    if (!token) {
+      status.textContent = 'Enter a GitHub token to commit the vocabulary.';
+      return;
+    }
 
+    commitButton.disabled = true;
     status.textContent = 'Committing vocabulary progress...';
     try {
       localStorage.setItem(githubTokenStorageKey, token);
@@ -336,6 +342,19 @@ document.addEventListener('DOMContentLoaded', async function () {
       commitButton.disabled = false;
     }
   });
+
+  document.getElementById('forgetGithubToken').addEventListener('click', function () {
+    const status = document.getElementById('githubCommitStatus');
+    try {
+      localStorage.removeItem(githubTokenStorageKey);
+      githubTokenInput.value = '';
+      status.textContent = 'Saved token removed from this browser.';
+    } catch (error) {
+      console.error('Could not remove the saved GitHub token:', error);
+      status.textContent = 'Could not remove the saved token from this browser.';
+    }
+  });
+
 }
 );
 let currentFocus;
@@ -1306,8 +1325,8 @@ async function endTest() {
   document.getElementById("quizContainer").style.display = 'none'
   document.getElementById("trueFalseContainer").style.display = 'none'
 
-  const vocabularyStorage = getLocalVocabularyStorage();
-  const { vocabList: storedVocabList } = await vocabularyStorage.get('vocabList');
+  const localStorageArea = getLocalVocabularyStorage();
+  const { vocabList: storedVocabList } = await localStorageArea.get('vocabList');
   if (!Array.isArray(storedVocabList)) {
     throw new Error('Could not save learning progress: vocabulary list is unavailable');
   }
@@ -1323,7 +1342,7 @@ async function endTest() {
     }
     storedVocabList[index].learnedTime = (Number(storedVocabList[index].learnedTime) || 0) + 1;
   }
-  await vocabularyStorage.set({ vocabList: storedVocabList });
+  await localStorageArea.set({ vocabList: storedVocabList });
   vocabList = storedVocabList;
 
   if (wrongVocabs.length >= 4) {
