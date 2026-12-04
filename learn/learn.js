@@ -114,6 +114,25 @@ function getSpeechLang(code) {
   return langMap[code.toLowerCase()] || "en-US"; // Default fallback
 }
 document.addEventListener('DOMContentLoaded', async function () {
+  const githubTokenStorageKey = 'flixToolGitHubToken';
+  const githubTokenInput = document.getElementById('githubToken');
+  try {
+    githubTokenInput.value = localStorage.getItem(githubTokenStorageKey) || '';
+  } catch (error) {
+    console.error('Could not read the saved GitHub token:', error);
+  }
+  githubTokenInput.addEventListener('input', function () {
+    try {
+      if (githubTokenInput.value) {
+        localStorage.setItem(githubTokenStorageKey, githubTokenInput.value);
+      } else {
+        localStorage.removeItem(githubTokenStorageKey);
+      }
+    } catch (error) {
+      console.error('Could not save the GitHub token locally:', error);
+      document.getElementById('githubCommitStatus').textContent = 'Could not save the token in this browser.';
+    }
+  });
   document.getElementById('vocabFlashcard').style.display = 'none';
   document.getElementById('quizContainer').style.display = 'none';
   document.getElementById('trueFalseContainer').style.display = 'none';
@@ -286,6 +305,42 @@ document.addEventListener('DOMContentLoaded', async function () {
       }
     });
   }
+
+  document.getElementById('commitVocabButton').addEventListener('click', async function () {
+    const token = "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";
+    const status = document.getElementById('githubCommitStatus');
+    const commitButton = document.getElementById('commitVocabButton');
+
+    commitButton.disabled = true;
+    status.textContent = 'Committing vocabulary progress...';
+    try {
+      localStorage.setItem(githubTokenStorageKey, token);
+      const vocabularyStorage = getLocalVocabularyStorage();
+      const { vocabList: updatedVocabList } = await vocabularyStorage.get('vocabList');
+      if (!Array.isArray(updatedVocabList)) {
+        throw new Error('The updated vocabulary list is unavailable.');
+      }
+      const commit = await commitVocabToGitHub(updatedVocabList, token);
+      status.textContent = `Committed successfully (${commit.sha.slice(0, 7)}).`;
+    } catch (error) {
+      console.error('Could not commit vocabulary to GitHub:', error);
+      status.textContent = error.message || 'Could not commit vocabulary to GitHub.';
+    } finally {
+      commitButton.disabled = false;
+    }
+  });
+
+  document.getElementById('forgetGithubToken').addEventListener('click', function () {
+    const status = document.getElementById('githubCommitStatus');
+    try {
+      localStorage.removeItem(githubTokenStorageKey);
+      githubTokenInput.value = '';
+      status.textContent = 'Saved token removed from this browser.';
+    } catch (error) {
+      console.error('Could not remove the saved GitHub token:', error);
+      status.textContent = 'Could not remove the saved token from this browser.';
+    }
+  });
 
 }
 );
@@ -591,7 +646,16 @@ function showNextLearningStep() {
   // If queue is empty, finish
   ////////console.log("CurrentStep is" + currentStep)
   if (currentStep >= learningQueue.length) {
-    endTest();
+    endTest().catch(error => {
+      console.error('Could not save learning progress:', error);
+      const completionMessage = document.getElementById('donzo');
+      completionMessage.classList.remove('positive');
+      completionMessage.classList.add('negative');
+      completionMessage.querySelector('.header').textContent = 'Could not save progress';
+      completionMessage.querySelector('p').textContent = 'Your learning progress could not be saved. Refresh the page and try again.';
+      document.getElementById('githubCommitControls').style.display = 'none';
+      completionMessage.style.display = 'block';
+    });
     return;
   }
   const step = learningQueue[currentStep];
@@ -1173,6 +1237,62 @@ function shuffleArray(array) {
     [array[i], array[j]] = [array[j], array[i]];
   }
 }
+
+function getLocalVocabularyStorage() {
+  const localStorageArea = globalThis.browser?.storage?.local || globalThis.chrome?.storage?.local;
+  if (!localStorageArea) {
+    throw new Error('Local vocabulary storage is unavailable in this browser.');
+  }
+  return localStorageArea;
+}
+
+async function commitVocabToGitHub(vocabList, token) {
+  const apiUrl = 'https://api.github.com/repos/mingx0711/vocab.json';
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+  const treeResponse = await fetch(`${apiUrl}/git/trees/main?recursive=1`, { headers });
+  if (!treeResponse.ok) {
+    const error = await treeResponse.json();
+    throw new Error(error.message || `GitHub returned ${treeResponse.status} while reading the repository.`);
+  }
+  const tree = await treeResponse.json();
+  const vocabFile = tree.tree.find(entry => entry.path === 'vocab.json' && entry.type === 'blob');
+  if (!vocabFile) {
+    throw new Error('Could not find vocab.json on the main branch.');
+  }
+
+  const json = JSON.stringify({ vocabList }, null, 2) + '\n';
+  const bytes = new TextEncoder().encode(json);
+  const base64Chunks = [];
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    base64Chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+  }
+
+  const updateResponse = await fetch(`${apiUrl}/contents/vocab.json`, {
+    method: 'PUT',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      message: `Update vocabulary progress (${new Date().toISOString()})`,
+      content: btoa(base64Chunks.join('')),
+      sha: vocabFile.sha,
+      branch: 'main'
+    })
+  });
+  if (!updateResponse.ok) {
+    const error = await updateResponse.json();
+    throw new Error(error.message || `GitHub returned ${updateResponse.status} while updating vocab.json.`);
+  }
+  const result = await updateResponse.json();
+  return result.commit;
+}
+
 async function endTest() {
   if (hasFinishedLearning) return;
   hasFinishedLearning = true;
@@ -1180,7 +1300,8 @@ async function endTest() {
   document.getElementById("quizContainer").style.display = 'none'
   document.getElementById("trueFalseContainer").style.display = 'none'
 
-  const { vocabList: storedVocabList } = await chrome.storage.local.get('vocabList');
+  const vocabularyStorage = getLocalVocabularyStorage();
+  const { vocabList: storedVocabList } = await vocabularyStorage.get('vocabList');
   if (!Array.isArray(storedVocabList)) {
     throw new Error('Could not save learning progress: vocabulary list is unavailable');
   }
@@ -1196,7 +1317,7 @@ async function endTest() {
     }
     storedVocabList[index].learnedTime = (Number(storedVocabList[index].learnedTime) || 0) + 1;
   }
-  await chrome.storage.local.set({ vocabList: storedVocabList });
+  await vocabularyStorage.set({ vocabList: storedVocabList });
   vocabList = storedVocabList;
 
   if (wrongVocabs.length >= 4) {
