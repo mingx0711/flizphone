@@ -418,21 +418,21 @@ function selectWordsForFocus(words, selectedFocus) {
   const learnedWords = getEligibleLearnedWords(words);
 
   if (selectedFocus === 'revise') {
-    return sampleWords(learnedWords, 4);
+    return sampleWords(learnedWords, 18);
   }
   if (selectedFocus === 'random') {
     const selectedWords = [
-      ...sampleWords(unlearnedWords, 4),
-      ...sampleWords(learnedWords, 1)
+      ...sampleWords(unlearnedWords, 12),
+      ...sampleWords(learnedWords, 6)
     ];
     shuffleArray(selectedWords);
     return selectedWords;
   }
 
-  const newestWords = unlearnedWords.slice(-4).reverse();
+  const newestWords = unlearnedWords.slice(-12).reverse();
   return [
     ...newestWords,
-    ...sampleWords(learnedWords, 1)
+    ...sampleWords(learnedWords, 6)
   ];
 }
 async function generateLearningQueue(bookSelected) {
@@ -630,7 +630,7 @@ async function generateLearningQueue(bookSelected) {
       });
 
       const finalQuizQueue = buildFinalQuizQueue(filteredVocabList);
-      //learningQueue.push(...finalQuizQueue);
+      learningQueue.push(...finalQuizQueue);
     }
     currentStep = 0;
     traceLearn('generateLearningQueue ready', {
